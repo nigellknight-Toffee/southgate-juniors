@@ -289,7 +289,8 @@ function renderYourSkills(){
       <select id="playerAge"><option value="">Select...</option>${AGE_GROUPS.map(a=>`<option value="${a}">${a}</option>`).join('')}</select>
       <p class="error" id="skillsError">Pick a super skill and a focus area, add your name and age group first.</p>
       <button class="submit-btn" id="submitSkills">Tell my coach</button>
-      <div class="confirm" id="skillsConfirm">Thanks! This would email your coach — no message actually sent in this prototype.</div>
+      <div class="confirm" id="skillsConfirm">Thanks! Your coach has been sent this.</div>
+      <p class="error" id="skillsSendError">Something went wrong sending this — please try again in a moment.</p>
     </div>
   `;
 }
@@ -321,9 +322,10 @@ function renderYourCoach(){
       <textarea id="askQ" rows="3" placeholder="What would you like to ask?"></textarea>
       <p class="error" id="askError">Add your name, age group and question first.</p>
       <button class="submit-btn" id="submitAsk">Send question</button>
-      <div class="confirm" id="askConfirm">Thanks! This would go to your coach — no message actually sent in this prototype.</div>
+      <div class="confirm" id="askConfirm">Thanks! Your coach has been sent this.</div>
+      <p class="error" id="askSendError">Something went wrong sending this — please try again in a moment.</p>
     </div>
-    <p class="proto-note">Prototype note: coach matching, roster upload and real email delivery aren't built yet — this screen demonstrates the interaction only.</p>
+    <p class="proto-note">Note: messages currently go straight to Chris and Nigel by email — automatic per-coach routing via the club roster isn't built yet.</p>
   `;
 }
 function initials(name){ return name.split(' ').map(n=>n[0]).join(''); }
@@ -343,6 +345,28 @@ function filterCoaches(){
 
 /* ---------------- Interaction ---------------- */
 let selectedChip = null;
+
+// Sends a submission to Chris and Nigel by email via FormSubmit — a service built for exactly
+// this: static sites with no backend can POST form data to it and it forwards a real email.
+// Note: the first time each address receives mail this way, FormSubmit sends it a one-time
+// confirmation link that must be clicked before delivery starts.
+const EMAIL_TO = 'nigellknight@gmail.com';
+const EMAIL_CC = 'chris.pearce.shc@gmail.com';
+async function sendSubmission(subject, fields){
+  const body = new FormData();
+  body.append('_subject', subject);
+  body.append('_cc', EMAIL_CC);
+  body.append('_template', 'table');
+  body.append('_captcha', 'false');
+  Object.entries(fields).forEach(([k, v]) => body.append(k, v));
+  const res = await fetch('https://formsubmit.co/ajax/' + EMAIL_TO, {
+    method: 'POST',
+    body,
+    headers: { 'Accept': 'application/json' }
+  });
+  if(!res.ok) throw new Error('FormSubmit request failed: ' + res.status);
+  return res.json();
+}
 
 function attachShell(){
   document.getElementById('switchTrack').addEventListener('click', ()=>{
@@ -439,15 +463,33 @@ function attachYourSkills(){
     });
   });
 
-  document.getElementById('submitSkills').addEventListener('click', ()=>{
+  document.getElementById('submitSkills').addEventListener('click', async ()=>{
     const name = document.getElementById('playerName').value.trim();
     const age = document.getElementById('playerAge').value;
     const err = document.getElementById('skillsError');
+    const sendErr = document.getElementById('skillsSendError');
+    const btn = document.getElementById('submitSkills');
     if(!state.superSkill || !state.focusSkill || !name || !age){
       err.style.display = 'block'; return;
     }
     err.style.display = 'none';
-    document.getElementById('skillsConfirm').style.display = 'block';
+    sendErr.style.display = 'none';
+    btn.disabled = true; btn.textContent = 'Sending...';
+    try {
+      await sendSubmission(`Southgate Juniors: Your Skills — ${name}`, {
+        Page: 'Your Skills',
+        'Player name': name,
+        'Age group': age,
+        Track: state.track === 'gk' ? 'Goalkeeper' : 'Outfield',
+        'Super skill': skillName(state.superSkill),
+        'Focus area': skillName(state.focusSkill),
+      });
+      document.getElementById('skillsConfirm').style.display = 'block';
+    } catch(e){
+      sendErr.style.display = 'block';
+    } finally {
+      btn.disabled = false; btn.textContent = 'Tell my coach';
+    }
   });
 }
 function placeSkill(zone, skillId){
@@ -459,14 +501,31 @@ function placeSkill(zone, skillId){
 }
 
 function attachAskCoach(){
-  document.getElementById('submitAsk').addEventListener('click', ()=>{
+  document.getElementById('submitAsk').addEventListener('click', async ()=>{
     const name = document.getElementById('askName').value.trim();
     const age = document.getElementById('askAge').value;
     const q = document.getElementById('askQ').value.trim();
     const err = document.getElementById('askError');
+    const sendErr = document.getElementById('askSendError');
+    const btn = document.getElementById('submitAsk');
     if(!name || !age || !q){ err.style.display = 'block'; return; }
     err.style.display = 'none';
-    document.getElementById('askConfirm').style.display = 'block';
+    sendErr.style.display = 'none';
+    btn.disabled = true; btn.textContent = 'Sending...';
+    try {
+      await sendSubmission(`Southgate Juniors: Your Coach — ${name}`, {
+        Page: 'Your Coach',
+        'Player name': name,
+        'Age group': age,
+        Track: state.track === 'gk' ? 'Goalkeeper' : 'Outfield',
+        Question: q,
+      });
+      document.getElementById('askConfirm').style.display = 'block';
+    } catch(e){
+      sendErr.style.display = 'block';
+    } finally {
+      btn.disabled = false; btn.textContent = 'Send question';
+    }
   });
 }
 
